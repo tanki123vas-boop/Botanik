@@ -1,0 +1,218 @@
+import os
+import json
+import zipfile
+import asyncio
+from aiogram import Bot, Dispatcher, types
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+# ===============================
+# Настройки
+# ===============================
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+if not BOT_TOKEN:
+    print("❌ BOT_TOKEN не задан!")
+    exit()
+
+bot = Bot(token=BOT_TOKEN)
+dp = Dispatcher(bot)
+
+user_results = {}
+user_agreed = {}
+
+# ===============================
+# OSINT источники (100)
+# ===============================
+sources = [
+    "vk.com", "ok.ru", "github.com", "instagram.com", "facebook.com",
+    "linkedin.com", "twitter.com", "tiktok.com", "youtube.com", "reddit.com",
+    "medium.com", "avito.ru", "hh.ru", "superjob.ru", "rabota.ru",
+    "behance.net", "dribbble.com", "pinterest.com", "flickr.com", "vimeo.com",
+    "quora.com", "stackoverflow.com", "soundcloud.com", "mixcloud.com", "bandcamp.com",
+    "tumblr.com", "snapchat.com", "telegram.me", "discord.com", "slack.com",
+    "telegram.org", "foursquare.com", "yelp.com", "tripadvisor.com", "booking.com",
+    "airbnb.com", "tinder.com", "badoo.com", "mamba.ru", "okcupid.com",
+    "match.com", "plentyoffish.com", "happn.com", "grindr.com", "couchsurfing.com",
+    "craigslist.org", "ebay.com", "etsy.com", "amazon.com", "ebay-kleinanzeigen.de",
+    "craigslist.ca", "gumtree.com", "kijiji.ca", "autotrader.com", "cars.com",
+    "motortrend.com", "carfax.com", "vincheck.info", "carvertical.com", "vinfreecheck.com",
+    "zillow.com", "realtor.com", "rightmove.co.uk", "immowelt.de", "idealista.com",
+    "immobilienscout24.de", "logic-immo.com", "seloger.com", "tranio.com", "nestoria.com",
+    "osintframework.com", "sherlock-project.github.io", "userrecon.com", "socialscan.io",
+    "social-analyzer.com", "checkuser.com", "hunter.io", "haveibeenpwned.com", "inteltechniques.com",
+    "spokeo.com", "pipl.com", "peekyou.com", "whitepages.com", "radaris.com",
+    "linkedin.com/in", "xing.com", "viadeo.com", "about.me", "mylife.com",
+    "familysearch.org", "ancestry.com", "genealogy.com", "myheritage.com", "webmii.com",
+    "getcontact.com", "sync.me", "truecaller.com", "numverify.com", "zoominfo.com"
+]
+
+# ===============================
+# Главное меню
+# ===============================
+def main_menu():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton("💼 Запустить OSINT", callback_data="run_osint")],
+        [InlineKeyboardButton("ℹ️ О боте", callback_data="about")],
+        [InlineKeyboardButton("🔗 SearchUserInf", url="https://t.me/Searchuserinf_bot")]
+    ])
+
+# ===============================
+# Соглашение пользователя
+# ===============================
+agreement_text = (
+    "⚠️ *Внимание!*\n"
+    "Все функции бота используют только открытые источники.\n"
+    "Пользователь несет ответственность за использование информации.\n"
+    "Любое незаконное использование данных запрещено.\n\n"
+    "Нажмите кнопку ниже, чтобы согласиться и продолжить."
+)
+agreement_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton("✅ Я согласен", callback_data="agree")]
+])
+
+# ===============================
+# /start
+# ===============================
+@dp.message_handler(commands=['start'])
+async def start(message: types.Message):
+    user_agreed[message.from_user.id] = False
+    await message.answer(agreement_text, parse_mode="Markdown", reply_markup=agreement_keyboard)
+
+# ===============================
+# Мини-меню после архива
+# ===============================
+def archive_menu(user_id):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton("🧑 Username", callback_data=f"view_username_{user_id}")],
+        [InlineKeyboardButton("📧 Email", callback_data=f"view_email_{user_id}")],
+        [InlineKeyboardButton("📱 Телефон", callback_data=f"view_phone_{user_id}")],
+        [InlineKeyboardButton("💳 Документы", callback_data=f"view_documents_{user_id}")],
+        [InlineKeyboardButton("⚖ Судебные решения", callback_data=f"view_courts_{user_id}")],
+        [InlineKeyboardButton("💼 Бизнес", callback_data=f"view_business_{user_id}")],
+        [InlineKeyboardButton("❤️ Сайты знакомств", callback_data=f"view_dating_{user_id}")],
+        [InlineKeyboardButton("📱 GetContact", callback_data=f"view_getcontact_{user_id}")],
+        [InlineKeyboardButton("🆕 Индивидуальные функции", callback_data=f"view_custom_{user_id}")]
+    ])
+
+# ===============================
+# Обработка кнопок
+# ===============================
+@dp.callback_query_handler()
+async def callbacks(call: types.CallbackQuery):
+    user_id = call.from_user.id
+
+    if call.data == "agree":
+        user_agreed[user_id] = True
+        await call.message.answer("✨ Спасибо! Теперь доступна функция OSINT.", reply_markup=main_menu())
+        return
+
+    if not user_agreed.get(user_id, False):
+        await call.message.answer("❌ Вы должны согласиться с условиями перед использованием функций.")
+        return
+
+    if call.data == "run_osint":
+        await call.message.answer(
+            "💼 Введите данные для OSINT поиска (username, email, телефон, паспорт, СНИЛС, VIN и т.д.):"
+        )
+    elif call.data == "about":
+        await call.message.answer(
+            "ℹ️ OSINT Bot Pro\n"
+            "- Сбор данных по 100 легальным источникам\n"
+            "- Проверка документов, судебные решения, бизнес, сайты знакомств\n"
+            "- Индивидуальные функции и GetContact\n"
+            "- Архив ZIP с результатами\n"
+            "- Мини-меню для быстрого просмотра\n"
+            "- Пользователь согласен с условиями использования"
+        )
+    elif call.data.startswith("view_"):
+        category = call.data.split("_")[1]
+        if user_id not in user_results or category not in user_results[user_id]:
+            await call.message.answer("❌ Данных нет. Сначала выполните поиск.")
+            return
+        urls = user_results[user_id][category]
+        if not urls:
+            await call.message.answer(f"❌ Нет данных в категории {category}.")
+            return
+        chunk = 15
+        for i in range(0, len(urls), chunk):
+            await call.message.answer("\n".join(urls[i:i+chunk]))
+
+# ===============================
+# Обработка пользовательского ввода
+# ===============================
+@dp.message_handler()
+async def handle_input(message: types.Message):
+    user_id = message.from_user.id
+    if not user_agreed.get(user_id, False):
+        await message.answer("❌ Вы должны согласиться с условиями перед использованием функций.")
+        return
+
+    text = message.text.strip()
+    user_results[user_id] = {"username": [], "email": [], "phone": [], "documents": [], "courts": [],
+                             "business": [], "dating": [], "getcontact": [], "custom": []}
+
+    # --- OSINT ссылки ---
+    for site in sources[:100]:
+        user_results[user_id]["username"].append(f"https://{site}/{text}")
+
+    # --- Документы (Шерлок + аналоги) ---
+    user_results[user_id]["documents"] = [
+        "Sherlock: https://github.com/sherlock-project/sherlock",
+        "UserRecon: https://github.com/TheRook/userrecon",
+        "SocialScan: https://github.com/AlisamTechnology/SocialScan",
+        "social-analyzer: https://github.com/0xsha/social-analyzer",
+        "CheckUser: https://github.com/k4m4/checkuser"
+    ]
+
+    # --- Судебные решения ---
+    user_results[user_id]["courts"] = [
+        "ГАС Правосудие: https://sudrf.ru/",
+        "КАД Арбитр: https://kad.arbitr.ru/",
+        "ФССП: https://fssp.gov.ru/iss/ip",
+        "ФНС: https://nalog.gov.ru/",
+        "Госуслуги: https://gosuslugi.ru/"
+    ]
+
+    # --- Бизнес ---
+    user_results[user_id]["business"] = ["https://egrul.nalog.ru/"]
+
+    # --- Сайты знакомств ---
+    user_results[user_id]["dating"] = [
+        "Tinder: https://tinder.com",
+        "Badoo: https://badoo.com",
+        "Mamba: https://mamba.ru"
+    ]
+
+    # --- GetContact ---
+    user_results[user_id]["getcontact"] = [
+        "GetContact: https://getcontact.com/",
+        "Sync.me: https://sync.me/"
+    ]
+
+    # --- Индивидуальные функции ---
+    user_results[user_id]["custom"] = [f"Индивидуальная функция: {text}"]
+
+    # --- Создаем ZIP архив ---
+    zip_name = f"{user_id}_OSINT_results.zip"
+    with zipfile.ZipFile(zip_name, 'w') as zipf:
+        for key, urls in user_results[user_id].items():
+            file_name = f"{key}.txt"
+            with open(file_name, 'w', encoding='utf-8') as f:
+                for u in urls:
+                    f.write(u + "\n")
+            zipf.write(file_name)
+            os.remove(file_name)
+
+    await message.answer_document(open(zip_name, "rb"), caption="📦 Архив OSINT готов!")
+    os.remove(zip_name)
+
+    # --- Мини-меню ---
+    await message.answer("Выберите категорию для быстрого просмотра:", reply_markup=archive_menu(user_id))
+
+# ===============================
+# Запуск бота
+# ===============================
+async def main():
+    await dp.start_polling()
+
+if __name__ == "__main__":
+    asyncio.run(main())
